@@ -56,7 +56,9 @@ interface MonthlyStats {
   styleUrl: './app.css'
 })
 export class App implements OnInit {
-  private apiUrl = 'http://localhost:8080/api';
+  private apiUrl = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+    ? 'http://localhost:8080/api' 
+    : '/api';
   
   timeSlots = ['19:00-19:30', '19:30-20:00', '20:00-20:30', '20:30-21:00', '21:00+'];
   

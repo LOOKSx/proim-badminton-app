@@ -1,0 +1,382 @@
+package handler
+
+import (
+	"log"
+	"net/http"
+	"os"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/gin-contrib/cors"
+	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
+	"gorm.io/driver/mysql"
+	"gorm.io/gorm"
+)
+
+type Player struct {
+	ID         uint      `gorm:"primaryKey" json:"id"`
+	Name       string    `json:"name"`
+	TimeSlot   string    `json:"timeSlot"`
+	Date       string    `json:"date"` // Format: YYYY-MM-DD
+	JoinedAt   time.Time `json:"joinedAt"`
+	IsGuest    bool      `json:"isGuest" gorm:"default:false"`
+	GuestBy    string    `json:"guestBy"`
+	Paid       bool      `json:"paid" gorm:"default:false"`
+	PictureURL string    `json:"pictureUrl"`
+}
+
+type BotSetting struct {
+	GroupID                     string `gorm:"primaryKey" json:"groupId"`
+	DailyPollEnabled            bool   `json:"dailyPollEnabled" gorm:"default:true"`
+	DailyPollTimeEnabled        bool   `json:"dailyPollTimeEnabled" gorm:"default:true"`
+	DailyPollTime               string `json:"dailyPollTime" gorm:"default:'16:00'"`
+	CancellationDeadlineEnabled bool   `json:"cancellationDeadlineEnabled" gorm:"default:true"`
+	CancellationDeadline        string `json:"cancellationDeadline" gorm:"default:'17:00'"`
+	RulesEnabled                bool   `json:"rulesEnabled" gorm:"default:true"`
+	Rules                       string `json:"rules"`
+	SkipNextPoll                bool   `json:"skipNextPoll" gorm:"default:false"`
+}
+
+type PermanentMember struct {
+	ID       uint   `gorm:"primaryKey" json:"id"`
+	Name     string `json:"name"`
+	TimeSlot string `json:"timeSlot"`
+	GroupID  string `json:"groupId"`
+}
+
+type GroupAdmin struct {
+	ID      uint   `gorm:"primaryKey" json:"id"`
+	Name    string `json:"name"`
+	GroupID string `json:"groupId"`
+}
+
+var (
+	db     *gorm.DB
+	r      *gin.Engine
+	dbOnce sync.Once
+)
+
+func initDB() {
+	var err error
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		dsn = "38gGiBe99ZNdTMq.root:2DAhpGCNOCwaA8GI@tcp(gateway01.ap-southeast-1.prod.aws.tidbcloud.com:4000)/test?tls=true&charset=utf8mb4&parseTime=True&loc=Local"
+	}
+
+	db, err = gorm.Open(mysql.Open(dsn), &gorm.Config{})
+	if err != nil {
+		log.Println("⚠️ Vercel Go: failed to connect TiDB Cloud database: ", err)
+		log.Println("🔄 Falling back to local SQLite database (badminton.db)...")
+		
+		db, err = gorm.Open(sqlite.Open("/tmp/badminton.db"), &gorm.Config{})
+		if err != nil {
+			log.Fatal("failed to connect local SQLite database: ", err)
+		}
+	}
+
+	db.AutoMigrate(&Player{}, &BotSetting{}, &PermanentMember{}, &GroupAdmin{})
+
+	// Seed default admins
+	var count int64
+	db.Model(&GroupAdmin{}).Count(&count)
+	if count == 0 {
+		db.Create(&GroupAdmin{Name: "Phuttipong", GroupID: "default_group"})
+		db.Create(&GroupAdmin{Name: "Phuttiphong", GroupID: "default_group"})
+	}
+}
+
+func init() {
+	gin.SetMode(gin.ReleaseMode)
+	r = gin.New()
+	r.Use(gin.Recovery())
+
+	r.Use(cors.New(cors.Config{
+		AllowOrigins:     []string{"*"},
+		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization"},
+		ExposeHeaders:    []string{"Content-Length"},
+		AllowCredentials: true,
+		MaxAge:           12 * time.Hour,
+	}))
+
+	// API routes mapping
+	api := r.Group("/api")
+	{
+		api.GET("/sessions/today", getTodaySessions)
+		api.POST("/sessions/join", joinSession)
+		api.POST("/sessions/cancel", cancelSession)
+		api.POST("/sessions/reset", resetTodaySessions)
+		api.POST("/sessions/pay", togglePayment)
+
+		api.GET("/settings", getSettings)
+		api.POST("/settings", updateSettings)
+
+		api.GET("/members/permanent", getPermanentMembers)
+		api.POST("/members/permanent", addPermanentMember)
+		api.DELETE("/members/permanent/:id", deletePermanentMember)
+
+		api.GET("/admins", getAdmins)
+		api.POST("/admins", addAdmin)
+		api.DELETE("/admins/:id", deleteAdmin)
+
+		api.GET("/stats/monthly", getMonthlyStats)
+	}
+}
+
+// Vercel Serverless entrypoint
+func Handler(w http.ResponseWriter, req *http.Request) {
+	dbOnce.Do(initDB)
+	r.ServeHTTP(w, req)
+}
+
+func getTodaySessions(c *gin.Context) {
+	today := time.Now().Format("2006-01-02")
+	var players []Player
+	db.Where("date = ?", today).Find(&players)
+	c.JSON(http.StatusOK, players)
+}
+
+type JoinRequest struct {
+	Name       string `json:"name" binding:"required"`
+	TimeSlot   string `json:"timeSlot" binding:"required"`
+	IsGuest    bool   `json:"isGuest"`
+	GuestBy    string `json:"guestBy"`
+	PictureURL string `json:"pictureUrl"`
+}
+
+func joinSession(c *gin.Context) {
+	var req JoinRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	today := time.Now().Format("2006-01-02")
+	var player Player
+
+	result := db.Where("name = ? AND date = ?", req.Name, today).First(&player)
+	if result.Error == nil {
+		player.TimeSlot = req.TimeSlot
+		player.JoinedAt = time.Now()
+		player.PictureURL = req.PictureURL
+		db.Save(&player)
+	} else {
+		player = Player{
+			Name:       req.Name,
+			TimeSlot:   req.TimeSlot,
+			Date:       today,
+			JoinedAt:   time.Now(),
+			IsGuest:    req.IsGuest,
+			GuestBy:    req.GuestBy,
+			PictureURL: req.PictureURL,
+		}
+		db.Create(&player)
+	}
+
+	c.JSON(http.StatusOK, player)
+}
+
+type CancelRequest struct {
+	Name string `json:"name" binding:"required"`
+}
+
+func cancelSession(c *gin.Context) {
+	var req CancelRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	today := time.Now().Format("2006-01-02")
+	db.Where("name = ? AND date = ?", req.Name, today).Delete(&Player{})
+
+	c.JSON(http.StatusOK, gin.H{"message": "ยกเลิกคิวสำเร็จ"})
+}
+
+type PayRequest struct {
+	ID   uint `json:"id" binding:"required"`
+	Paid bool `json:"paid"`
+}
+
+func togglePayment(c *gin.Context) {
+	var req PayRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	var player Player
+	if err := db.First(&player, req.ID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "ไม่พบข้อมูลผู้เล่น"})
+		return
+	}
+
+	player.Paid = req.Paid
+	db.Save(&player)
+	c.JSON(http.StatusOK, player)
+}
+
+func getSettings(c *gin.Context) {
+	groupID := c.Query("groupId")
+	if groupID == "" {
+		groupID = "default_group"
+	}
+
+	var settings BotSetting
+	result := db.Where("group_id = ?", groupID).First(&settings)
+	if result.Error != nil {
+		settings = BotSetting{
+			GroupID:                     groupID,
+			DailyPollEnabled:            true,
+			DailyPollTimeEnabled:        true,
+			DailyPollTime:               "16:00",
+			CancellationDeadlineEnabled: true,
+			CancellationDeadline:        "17:00",
+			RulesEnabled:                true,
+			Rules:                       "1. ตีแบดอย่างสนุกสนาน\n2. แชร์ค่าคอร์ทและค่าลูกเท่าๆ กัน",
+			SkipNextPoll:                false,
+		}
+		db.Create(&settings)
+	}
+
+	c.JSON(http.StatusOK, settings)
+}
+
+func updateSettings(c *gin.Context) {
+	var req BotSetting
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	db.Save(&req)
+	c.JSON(http.StatusOK, req)
+}
+
+func getPermanentMembers(c *gin.Context) {
+	groupID := c.Query("groupId")
+	if groupID == "" {
+		groupID = "default_group"
+	}
+
+	var members []PermanentMember
+	db.Where("group_id = ?", groupID).Find(&members)
+	c.JSON(http.StatusOK, members)
+}
+
+func addPermanentMember(c *gin.Context) {
+	var req PermanentMember
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if req.GroupID == "" {
+		req.GroupID = "default_group"
+	}
+
+	db.Create(&req)
+	c.JSON(http.StatusOK, req)
+}
+
+func deletePermanentMember(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "รหัส ID ไม่ถูกต้อง"})
+		return
+	}
+
+	db.Delete(&PermanentMember{}, id)
+	c.JSON(http.StatusOK, gin.H{"message": "ลบสมาชิกขาประจำสำเร็จ"})
+}
+
+func getAdmins(c *gin.Context) {
+	groupID := c.Query("groupId")
+	if groupID == "" {
+		groupID = "default_group"
+	}
+	var admins []GroupAdmin
+	db.Where("group_id = ?", groupID).Find(&admins)
+	c.JSON(http.StatusOK, admins)
+}
+
+func addAdmin(c *gin.Context) {
+	var req GroupAdmin
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if req.GroupID == "" {
+		req.GroupID = "default_group"
+	}
+	db.Create(&req)
+	c.JSON(http.StatusOK, req)
+}
+
+func deleteAdmin(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "รหัส ID ไม่ถูกต้อง"})
+		return
+	}
+	db.Delete(&GroupAdmin{}, id)
+	c.JSON(http.StatusOK, gin.H{"message": "ลบแอดมินสำเร็จ"})
+}
+
+func getMonthlyStats(c *gin.Context) {
+	groupID := c.Query("groupId")
+	if groupID == "" {
+		groupID = "default_group"
+	}
+
+	now := time.Now()
+	currentMonth := now.Format("2006-01")
+
+	var totalSessions int64
+	db.Model(&Player{}).Where("date LIKE ?", currentMonth+"-%").Distinct("date").Count(&totalSessions)
+
+	var totalPlayers int64
+	db.Model(&Player{}).Where("date LIKE ?", currentMonth+"-%").Count(&totalPlayers)
+
+	type TopPlayer struct {
+		Name  string `json:"name"`
+		Count int    `json:"count"`
+	}
+	var topPlayers []TopPlayer
+	db.Model(&Player{}).
+		Select("name, count(*) as count").
+		Where("date LIKE ?", currentMonth+"-%").
+		Group("name").
+		Order("count DESC").
+		Limit(5).
+		Scan(&topPlayers)
+
+	type PopularSlot struct {
+		TimeSlot string `json:"timeSlot"`
+		Count    int    `json:"count"`
+	}
+	var popularSlots []PopularSlot
+	db.Model(&Player{}).
+		Select("time_slot, count(*) as count").
+		Where("date LIKE ?", currentMonth+"-%").
+		Group("time_slot").
+		Order("count DESC").
+		Scan(&popularSlots)
+
+	c.JSON(http.StatusOK, gin.H{
+		"totalSessions": totalSessions,
+		"totalPlayers":  totalPlayers,
+		"topPlayers":    topPlayers,
+		"popularSlots":  popularSlots,
+	})
+}
+
+func resetTodaySessions(c *gin.Context) {
+	today := time.Now().Format("2006-01-02")
+	db.Where("date = ?", today).Delete(&Player{})
+	c.JSON(http.StatusOK, gin.H{"message": "รีเซ็ตคิวสำเร็จ"})
+}
