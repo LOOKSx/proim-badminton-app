@@ -139,7 +139,7 @@ export class App implements OnInit {
 
   initLiff() {
     // ⚡ เริ่มต้นระบบ LINE LIFF (ดึงชื่อรูปไลน์ออโต้เมื่อเปิดลิงก์ผ่านไลน์)
-    liff.init({ liffId: "2006323608-J8n6x12e" }) 
+    liff.init({ liffId: "2010654411-jHMAjTeX" }) 
       .then(() => {
         if (liff.isLoggedIn()) {
           liff.getProfile().then(profile => {
