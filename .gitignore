@@ -1,0 +1,22 @@
+# IDEs
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Backend binaries and DB
+backend/main.exe
+backend/main
+backend/badminton.db
+backend/badminton.db-journal
+
+# Frontend dependencies and builds
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+frontend/npm-debug.log*
+frontend/yarn-debug.log*
+frontend/yarn-error.log*

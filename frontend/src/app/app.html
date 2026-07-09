@@ -1,0 +1,396 @@
+<div class="min-h-screen bg-gray-50 flex flex-col items-center p-4 font-sans text-gray-800">
+  
+  <!-- Login Screen -->
+  <div *ngIf="!isLoggedIn()" class="bg-white p-8 rounded-2xl shadow-lg w-full max-w-sm mt-20 text-center border-t-4 border-green-500">
+    <div class="text-5xl mb-4">🏸</div>
+    <h1 class="text-2xl font-bold mb-6 text-gray-800">เข้าสู่ระบบ</h1>
+    <input 
+      type="text" 
+      [(ngModel)]="loginNameInput" 
+      placeholder="ใส่ชื่อของคุณ (Display Name)"
+      class="w-full px-4 py-3 border border-gray-300 rounded-lg mb-4 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent"
+      (keyup.enter)="login()"
+    />
+    <button 
+      (click)="login()" 
+      class="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-4 rounded-lg transition-colors shadow-md active:scale-95">
+      เข้าสู่แอปพลิเคชัน
+    </button>
+  </div>
+
+  <!-- Main Application Container (Sleek Single Column for both Desktop & Mobile) -->
+  <div *ngIf="isLoggedIn()" class="w-full max-w-md bg-white rounded-2xl shadow-xl overflow-hidden mt-4 pb-8 border border-gray-100">
+    
+    <!-- Header -->
+    <div class="bg-gradient-to-tr from-green-600 to-green-500 text-white p-6 rounded-b-3xl shadow-md mb-6 relative">
+      <button (click)="logout()" class="absolute top-4 right-4 text-white hover:text-gray-200 text-sm flex items-center bg-white bg-opacity-20 px-3 py-1 rounded-full transition-all">
+        ออกระบบ
+      </button>
+      <h2 class="text-xl font-bold mt-4 mb-1">{{ thaiDate() }}</h2>
+      <div class="flex justify-between items-end mt-4">
+        <div class="flex items-center">
+          <img 
+            *ngIf="lineProfile()?.pictureUrl" 
+            [src]="lineProfile()?.pictureUrl" 
+            class="w-12 h-12 rounded-full border-2 border-white shadow mr-3 object-cover" 
+          />
+          <div *ngIf="!lineProfile()?.pictureUrl" class="w-12 h-12 rounded-full bg-white bg-opacity-25 flex items-center justify-center mr-3 text-xl shadow">
+            👤
+          </div>
+          <div>
+            <p class="text-xs opacity-90">ยินดีต้อนรับ,</p>
+            <p class="text-base font-semibold">{{ displayName() }}</p>
+          </div>
+        </div>
+        <div class="text-right">
+          <p class="text-xs opacity-90">รวมทั้งหมด</p>
+          <p class="text-3xl font-bold leading-none">{{ getTotalPlayers() }} <span class="text-sm font-normal">คน</span></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab Switcher -->
+    <div class="flex border-b border-gray-100 mx-6 mb-6">
+      <button 
+        (click)="switchTab('booking')"
+        [ngClass]="activeTab() === 'booking' ? 'border-green-500 text-green-600 font-bold' : 'border-transparent text-gray-500 hover:text-gray-700'"
+        class="flex-1 py-3 text-center border-b-2 text-sm font-medium transition-all">
+        🏸 ลงชื่อเล่นแบด
+      </button>
+      <button 
+        (click)="switchTab('settings')"
+        [ngClass]="activeTab() === 'settings' ? 'border-green-500 text-green-600 font-bold' : 'border-transparent text-gray-500 hover:text-gray-700'"
+        class="flex-1 py-3 text-center border-b-2 text-sm font-medium transition-all">
+        ⚙️ ตั้งค่าระบบบอท
+      </button>
+    </div>
+
+    <!-- TAB 1: Booking & Attendance -->
+    <div *ngIf="activeTab() === 'booking'" class="px-6 space-y-4">
+      
+      <!-- Group Rules Card -->
+      <div *ngIf="settings().rulesEnabled && settings().rules" class="bg-gradient-to-tr from-green-50 to-emerald-50 rounded-xl p-4 border border-green-100 shadow-sm">
+        <h4 class="font-bold text-green-800 text-sm mb-2 flex items-center">
+          <span class="mr-2">📢</span> กฎกติกาประจำกลุ่ม (Group Rules)
+        </h4>
+        <p class="text-xs text-green-700 whitespace-pre-line leading-relaxed">
+          {{ settings().rules }}
+        </p>
+      </div>
+
+      <h3 class="text-sm font-bold text-gray-700 flex items-center">
+        <span class="mr-2">🕒</span> เลือกลงคิวตามช่วงเวลา
+      </h3>
+      
+      <!-- Time Slots List -->
+      <div class="space-y-4">
+        <div *ngFor="let slot of timeSlots" 
+             class="border rounded-xl p-4 transition-all"
+             [ngClass]="isJoinedSlot(slot) ? 'border-green-500 bg-green-50 bg-opacity-40 shadow-sm' : 'border-gray-200 hover:border-gray-300'">
+          
+          <div class="flex justify-between items-center mb-3">
+            <span class="font-bold text-gray-800 text-lg">{{ slot }}</span>
+            <div class="flex items-center space-x-3">
+              <span class="bg-gray-100 text-gray-600 text-xs font-bold px-2.5 py-1 rounded-full">
+                {{ getPlayersInSlot(slot).length }} คน
+              </span>
+              <button 
+                *ngIf="!isJoinedSlot(slot)"
+                (click)="joinSlot(slot)"
+                class="bg-gray-800 hover:bg-black text-white text-sm font-semibold px-4 py-1.5 rounded-lg transition-colors shadow-sm active:scale-95">
+                เข้าร่วม
+              </button>
+              <button 
+                *ngIf="isJoinedSlot(slot)"
+                class="bg-green-500 text-white text-sm font-semibold px-4 py-1.5 rounded-lg flex items-center cursor-default shadow-sm">
+                <span class="mr-1">✓</span> ลงคิวแล้ว
+              </button>
+            </div>
+          </div>
+
+          <!-- Player List inside slot -->
+          <div *ngIf="getPlayersInSlot(slot).length > 0" class="mt-2 pt-3 border-t border-gray-100 space-y-2">
+            <div *ngFor="let p of getPlayersInSlot(slot)" 
+                 class="flex justify-between items-center bg-gray-50 rounded-lg px-3 py-1.5 border border-gray-100">
+              <div class="flex items-center space-x-2.5">
+                <img 
+                  *ngIf="p.pictureUrl" 
+                  [src]="p.pictureUrl" 
+                  class="w-6 h-6 rounded-full border border-gray-200 object-cover" 
+                />
+                <div *ngIf="!p.pictureUrl" class="w-6 h-6 rounded-full bg-green-100 text-green-700 flex items-center justify-center text-xs font-bold shadow-sm">
+                  👤
+                </div>
+                <span [ngClass]="p.name === displayName() ? 'text-green-600 font-bold' : 'text-gray-700'" class="text-sm">
+                  {{ p.name }}
+                </span>
+                <span *ngIf="p.isGuest" class="bg-orange-100 text-orange-700 text-xxs px-1.5 py-0.5 rounded">
+                  (ฝาก: {{ p.guestBy }})
+                </span>
+              </div>
+              
+              <div class="text-xxs text-gray-400">
+                🏸 พร้อมเล่น
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cancel Button -->
+      <div class="mt-8" *ngIf="hasJoined()">
+        <button 
+          (click)="cancelJoin()"
+          class="w-full border-2 border-red-500 text-red-500 hover:bg-red-50 font-bold py-3 px-4 rounded-xl transition-colors flex justify-center items-center active:scale-95">
+          <span class="mr-2">❌</span> ยกเลิกการลงชื่อคิวทั้งหมด
+        </button>
+      </div>
+    </div>
+
+    <!-- TAB 2: Bot Settings & Admin Panel -->
+    <div *ngIf="activeTab() === 'settings'" class="px-6 space-y-6">
+      
+      <!-- User is NOT admin view -->
+      <div *ngIf="!isAdmin()" class="text-center py-12">
+        <div class="text-5xl mb-4">🔒</div>
+        <h3 class="text-lg font-bold text-gray-800 mb-2">หน้าตั้งค่านี้สำหรับแอดมินกลุ่มเท่านั้น</h3>
+        <p class="text-sm text-gray-500 max-w-xs mx-auto">
+          โปรไฟล์ LINE ชื่อ <strong>"{{ displayName() }}"</strong> ของคุณไม่ได้ลงทะเบียนสิทธิ์แอดมินในระบบฐานข้อมูล
+        </p>
+      </div>
+
+      <!-- User IS admin view (Vertical stack for clean single column layout) -->
+      <div *ngIf="isAdmin()" class="space-y-6">
+        
+        <!-- Bot Settings Panel -->
+        <div class="bg-gray-50 rounded-xl p-4 border border-gray-200">
+          <h4 class="font-bold text-gray-800 text-sm mb-4 flex items-center">
+            <span>🤖 ตั้งค่าการทำงานของบอท LINE</span>
+          </h4>
+          
+          <div class="space-y-5">
+            <!-- 1. Send Poll Switch -->
+            <div class="flex items-center justify-between">
+              <span class="text-sm text-gray-600 font-medium">เปิดส่งโพลลงชื่ออัตโนมัติ</span>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" [(ngModel)]="settings().dailyPollEnabled" class="sr-only peer">
+                <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
+              </label>
+            </div>
+
+            <!-- 2. Poll Time Config & Switch -->
+            <div class="border-t border-gray-100 pt-3">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-sm text-gray-600 font-medium">เปิดตั้งเวลาส่งโพล</span>
+                <label class="relative inline-flex items-center cursor-pointer">
+                  <input type="checkbox" [(ngModel)]="settings().dailyPollTimeEnabled" class="sr-only peer">
+                  <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
+                </label>
+              </div>
+              <div *ngIf="settings().dailyPollTimeEnabled" class="flex items-center justify-between bg-white p-2 rounded border border-gray-100">
+                <span class="text-xs text-gray-500">ส่งเวลากี่โมง (ชั่วโมง:นาที)</span>
+                <input 
+                  type="text" 
+                  [(ngModel)]="settings().dailyPollTime" 
+                  placeholder="16:00"
+                  class="w-20 px-2 py-1 text-center border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-green-500 text-sm"
+                />
+              </div>
+            </div>
+
+            <!-- 3. Cancellation Deadline & Switch -->
+            <div class="border-t border-gray-100 pt-3">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-sm text-gray-600 font-medium">เปิดกำหนดเวลาตัดสิทธิ์ถอนตัว (Late Warning)</span>
+                <label class="relative inline-flex items-center cursor-pointer">
+                  <input type="checkbox" [(ngModel)]="settings().cancellationDeadlineEnabled" class="sr-only peer">
+                  <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
+                </label>
+              </div>
+              <div *ngIf="settings().cancellationDeadlineEnabled" class="flex items-center justify-between bg-white p-2 rounded border border-gray-100">
+                <span class="text-xs text-gray-500">จำกัดให้ยกเลิกก่อนเวลา</span>
+                <input 
+                  type="text" 
+                  [(ngModel)]="settings().cancellationDeadline" 
+                  placeholder="17:00"
+                  class="w-20 px-2 py-1 text-center border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-green-500 text-sm"
+                />
+              </div>
+            </div>
+
+            <!-- 4. Skip next poll -->
+            <div class="border-t border-gray-100 pt-3 flex items-center justify-between">
+              <span class="text-sm text-gray-600 font-medium">งดตีคิวถัดไป (ข้ามโพลชั่วคราว)</span>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" [(ngModel)]="settings().skipNextPoll" class="sr-only peer">
+                <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-orange-500"></div>
+              </label>
+            </div>
+
+            <!-- 5. Rules & Switch -->
+            <div class="border-t border-gray-100 pt-3">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-sm text-gray-600 font-medium">เปิดแสดงกฎกลุ่ม (เวลาสมาชิกพิมพ์ "คำสั่งกฎ")</span>
+                <label class="relative inline-flex items-center cursor-pointer">
+                  <input type="checkbox" [(ngModel)]="settings().rulesEnabled" class="sr-only peer">
+                  <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
+                </label>
+              </div>
+              <textarea 
+                *ngIf="settings().rulesEnabled"
+                [(ngModel)]="settings().rules" 
+                rows="3"
+                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-green-500 text-xs bg-white"
+                placeholder="ใส่กฎกติกา เช่น \n1.หารค่าลูกแบด...">
+              </textarea>
+            </div>
+
+            <!-- Save Button -->
+            <button 
+              (click)="saveSettings()"
+              class="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-2.5 px-4 rounded-lg transition-colors text-sm shadow-sm active:scale-95">
+              💾 บันทึกการตั้งค่าทั้งหมด
+            </button>
+          </div>
+        </div>
+
+        <!-- Permanent Members Panel -->
+        <div class="bg-gray-50 rounded-xl p-4 border border-gray-200">
+          <h4 class="font-bold text-gray-800 text-sm mb-3 flex items-center">
+            <span>👥 สมาชิกขาประจำ (ลงคิวอัตโนมัติ)</span>
+          </h4>
+          
+          <div class="flex space-x-2 mb-3">
+            <input 
+              type="text" 
+              [(ngModel)]="newPermName" 
+              placeholder="ชื่อเล่นเพื่อน"
+              class="flex-1 px-3 py-1.5 border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-green-500 text-sm"
+            />
+            <select 
+              [(ngModel)]="newPermSlot"
+              class="w-28 px-2 py-1.5 border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-green-500 text-xs">
+              <option *ngFor="let slot of timeSlots" [value]="slot">{{ slot }}</option>
+            </select>
+            <button 
+              (click)="addPermanentMember()"
+              class="bg-gray-800 hover:bg-black text-white text-xs font-bold px-3 py-1.5 rounded active:scale-95 transition-colors">
+              เพิ่ม
+            </button>
+          </div>
+
+          <!-- List of Permanent Members -->
+          <div class="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+            <div *ngFor="let member of permanentMembers()" 
+                 class="flex justify-between items-center bg-white border border-gray-200 px-3 py-1.5 rounded-lg">
+              <div class="flex flex-col">
+                <span class="text-sm font-semibold text-gray-700">{{ member.name }}</span>
+                <span class="text-xxs text-gray-400">⏰ ช่วงเวลา: {{ member.timeSlot }}</span>
+              </div>
+              <button 
+                (click)="deletePermanentMember(member.id)"
+                class="text-red-500 hover:text-red-700 text-xs font-medium px-2 py-1 rounded">
+                ลบ
+              </button>
+            </div>
+            <div *ngIf="permanentMembers().length === 0" class="text-center text-xs text-gray-400 py-4">
+              ยังไม่มีรายชื่อสมาชิกประจำ 💨
+            </div>
+          </div>
+        </div>
+
+        <!-- Admins Settings Panel -->
+        <div class="bg-gray-50 rounded-xl p-4 border border-gray-200">
+          <h4 class="font-bold text-gray-800 text-sm mb-3 flex items-center">
+            <span>🔑 ตั้งค่าสิทธิ์แอดมินกลุ่ม (Group Admins)</span>
+          </h4>
+          
+          <div class="flex space-x-2 mb-3">
+            <input 
+              type="text" 
+              [(ngModel)]="newAdminName" 
+              placeholder="ชื่อโปรไฟล์ LINE แอดมิน"
+              class="flex-1 px-3 py-1.5 border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-green-500 text-sm"
+            />
+            <button 
+              (click)="addAdmin()"
+              class="bg-green-600 hover:bg-green-700 text-white text-xs font-bold px-4 py-1.5 rounded active:scale-95 transition-colors">
+              ตั้งแอดมิน
+            </button>
+          </div>
+
+          <!-- List of Admins -->
+          <div class="space-y-1.5 max-h-36 overflow-y-auto">
+            <div *ngFor="let admin of admins()" 
+                 class="flex justify-between items-center bg-white border border-gray-200 px-3 py-1.5 rounded-lg">
+              <span class="text-sm font-semibold text-gray-700">👑 {{ admin.name }}</span>
+              <button 
+                (click)="deleteAdmin(admin.id)"
+                class="text-red-500 hover:text-red-700 text-xs font-medium px-2 py-1">
+                ถอนสิทธิ์
+              </button>
+            </div>
+            <div *ngIf="admins().length === 0" class="bg-orange-50 border border-orange-100 p-2.5 rounded-lg text-center text-xs text-orange-700">
+              💡 ยังไม่ได้ตั้งแอดมิน (ทุกคนในแชทเข้าหน้าตั้งค่านี้ได้ฟรี) กรุณาเพิ่มแอดมินคนแรกเพื่อเริ่มล็อกการตั้งค่าระบบ
+            </div>
+          </div>
+        </div>
+
+        <!-- Monthly Statistics Panel -->
+        <div class="bg-gray-50 rounded-xl p-4 border border-gray-200" *ngIf="monthlyStats()">
+          <h4 class="font-bold text-gray-800 text-sm mb-3 flex items-center">
+            <span>📊 สถิติสะสมของเดือนนี้</span>
+          </h4>
+          
+          <div class="grid grid-cols-2 gap-4 mb-4 text-center">
+            <div class="bg-white p-2 rounded-lg border border-gray-200">
+              <span class="text-xxs text-gray-400 block">จำนวนวันที่ตี</span>
+              <span class="text-base font-bold text-green-600">{{ monthlyStats()?.totalSessions }} วัน</span>
+            </div>
+            <div class="bg-white p-2 rounded-lg border border-gray-200">
+              <span class="text-xxs text-gray-400 block">ยอดคิวจองรวม</span>
+              <span class="text-base font-bold text-green-600">{{ monthlyStats()?.totalPlayers }} คิว</span>
+            </div>
+          </div>
+
+          <!-- Top 5 Players -->
+          <div class="mb-4">
+            <span class="text-xs font-bold text-gray-600 block mb-2">🏆 ผู้มาเล่นบ่อยที่สุด (Top 5)</span>
+            <div class="bg-white p-2 rounded-lg border border-gray-200 space-y-1">
+              <div *ngFor="let player of monthlyStats()?.topPlayers; let i = index" class="flex justify-between text-xs">
+                <span class="font-medium text-gray-700">{{ i+1 }}. {{ player.name }}</span>
+                <span class="font-bold text-green-600">{{ player.count }} ครั้ง</span>
+              </div>
+              <div *ngIf="monthlyStats()?.topPlayers?.length === 0" class="text-center text-xs text-gray-400">
+                ยังไม่ได้มีประวัติในเดือนนี้
+              </div>
+            </div>
+          </div>
+
+          <!-- Popular Slots -->
+          <div>
+            <span class="text-xs font-bold text-gray-600 block mb-2">⏰ ความนิยมของรอบเวลา</span>
+            <div class="space-y-2">
+              <div *ngFor="let slot of monthlyStats()?.popularSlots" class="text-xs">
+                <div class="flex justify-between mb-1">
+                  <span class="text-gray-600">⏰ {{ slot.timeSlot }}</span>
+                  <span class="font-bold text-gray-700">{{ slot.count }} คิว</span>
+                </div>
+                <div class="w-full bg-gray-200 rounded-full h-1.5">
+                  <div class="bg-green-500 h-1.5 rounded-full" 
+                       [style.width.%]="(slot.count / (monthlyStats()?.totalPlayers || 1)) * 100">
+                  </div>
+                </div>
+              </div>
+              <div *ngIf="monthlyStats()?.popularSlots?.length === 0" class="text-center text-xs text-gray-400">
+                ยังไม่มีประวัติเวลาคิว
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  </div>
+</div>
