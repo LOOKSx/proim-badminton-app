@@ -63,7 +63,7 @@ func initDB() {
 	var err error
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		dsn = "38gGiBe99ZNdTMq.root:2DAhpGCNOCwaA8GI@tcp(gateway01.ap-southeast-1.prod.aws.tidbcloud.com:4000)/test?tls=true&charset=utf8mb4&parseTime=True&loc=Local"
+		dsn = "38gGiBE99ZNdTMq.root:bzfKrV94DmRyHUGt@tcp(gateway01.ap-southeast-1.prod.aws.tidbcloud.com:4000)/test?tls=true&charset=utf8mb4&parseTime=True&loc=Local"
 	}
 
 	db, err = gorm.Open(mysql.Open(dsn), &gorm.Config{})
