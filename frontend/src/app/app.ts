@@ -110,8 +110,15 @@ export class App implements OnInit {
   }
 
   detectGroupId() {
-    const params = new URLSearchParams(window.location.search);
-    const gId = params.get('groupId');
+    let params = new URLSearchParams(window.location.search);
+    let gId = params.get('groupId');
+    if (!gId) {
+      const hash = window.location.hash;
+      if (hash.includes('groupId=')) {
+        const match = hash.match(/groupId=([^&]+)/);
+        if (match) gId = match[1];
+      }
+    }
     if (gId) {
       this.activeGroupId.set(gId);
       this.settings.update(s => ({ ...s, groupId: gId }));
@@ -146,8 +153,12 @@ export class App implements OnInit {
             this.loadAllData();
           });
         } else {
-          // หากทดสอบภายนอกแอป LINE ให้ดึงความจำเบราว์เซอร์เดิม
-          this.checkLocalLogin();
+          // หากอยู่ใน LINE App ให้ล็อกอินอัตโนมัติ
+          if (liff.isInClient()) {
+            liff.login();
+          } else {
+            this.checkLocalLogin();
+          }
         }
       })
       .catch((err) => {
