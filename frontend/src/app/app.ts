@@ -66,6 +66,8 @@ export class App implements OnInit {
   players = signal<Player[]>([]);
   displayName = signal<string>('');
   isLoggedIn = signal<boolean>(false);
+  activeGroupId = signal<string>('default_group');
+  availableGroups = signal<string[]>([]);
   loginNameInput = '';
   
   // LINE Profile Info
@@ -103,7 +105,17 @@ export class App implements OnInit {
 
   ngOnInit() {
     this.setupDate();
+    this.detectGroupId();
     this.initLiff();
+  }
+
+  detectGroupId() {
+    const params = new URLSearchParams(window.location.search);
+    const gId = params.get('groupId');
+    if (gId) {
+      this.activeGroupId.set(gId);
+      this.settings.update(s => ({ ...s, groupId: gId }));
+    }
   }
 
   setupDate() {
@@ -177,17 +189,18 @@ export class App implements OnInit {
     this.loadPermanentMembers();
     this.loadAdmins();
     this.loadMonthlyStats();
+    this.loadGroups();
   }
 
   loadSessions() {
-    this.http.get<Player[]>(`${this.apiUrl}/sessions/today`).subscribe({
+    this.http.get<Player[]>(`${this.apiUrl}/sessions/today?groupId=${this.activeGroupId()}`).subscribe({
       next: (data) => this.players.set(data),
       error: (err) => console.error('Failed to load sessions', err)
     });
   }
 
   loadSettings() {
-    this.http.get<BotSetting>(`${this.apiUrl}/settings?groupId=default_group`).subscribe({
+    this.http.get<BotSetting>(`${this.apiUrl}/settings?groupId=${this.activeGroupId()}`).subscribe({
       next: (data) => this.settings.set(data),
       error: (err) => console.error('Failed to load settings', err)
     });
@@ -204,7 +217,7 @@ export class App implements OnInit {
   }
 
   loadPermanentMembers() {
-    this.http.get<PermanentMember[]>(`${this.apiUrl}/members/permanent?groupId=default_group`).subscribe({
+    this.http.get<PermanentMember[]>(`${this.apiUrl}/members/permanent?groupId=${this.activeGroupId()}`).subscribe({
       next: (data) => this.permanentMembers.set(data),
       error: (err) => console.error('Failed to load permanent members', err)
     });
@@ -215,7 +228,7 @@ export class App implements OnInit {
       this.http.post<PermanentMember>(`${this.apiUrl}/members/permanent`, {
         name: this.newPermName.trim(),
         timeSlot: this.newPermSlot,
-        groupId: 'default_group'
+        groupId: this.activeGroupId()
       }).subscribe({
         next: () => {
           this.newPermName = '';
@@ -235,7 +248,7 @@ export class App implements OnInit {
 
   // Admins Methods
   loadAdmins() {
-    this.http.get<GroupAdmin[]>(`${this.apiUrl}/admins?groupId=default_group`).subscribe({
+    this.http.get<GroupAdmin[]>(`${this.apiUrl}/admins?groupId=${this.activeGroupId()}`).subscribe({
       next: (data) => this.admins.set(data),
       error: (err) => console.error('Failed to load admins', err)
     });
@@ -245,7 +258,7 @@ export class App implements OnInit {
     if (this.newAdminName.trim()) {
       this.http.post<GroupAdmin>(`${this.apiUrl}/admins`, {
         name: this.newAdminName.trim(),
-        groupId: 'default_group'
+        groupId: this.activeGroupId()
       }).subscribe({
         next: () => {
           this.newAdminName = '';
@@ -271,7 +284,7 @@ export class App implements OnInit {
   }
 
   loadMonthlyStats() {
-    this.http.get<MonthlyStats>(`${this.apiUrl}/stats/monthly?groupId=default_group`).subscribe({
+    this.http.get<MonthlyStats>(`${this.apiUrl}/stats/monthly?groupId=${this.activeGroupId()}`).subscribe({
       next: (data) => this.monthlyStats.set(data),
       error: (err) => console.error('Failed to load stats', err)
     });
@@ -282,7 +295,8 @@ export class App implements OnInit {
     this.http.post<Player>(`${this.apiUrl}/sessions/join`, {
       name: this.displayName(),
       timeSlot: timeSlot,
-      pictureUrl: this.lineProfile()?.pictureUrl || ''
+      pictureUrl: this.lineProfile()?.pictureUrl || '',
+      groupId: this.activeGroupId()
     }).subscribe({
       next: () => this.loadSessions(),
       error: (err) => console.error('Failed to join', err)
@@ -291,7 +305,8 @@ export class App implements OnInit {
 
   cancelJoin() {
     this.http.post(`${this.apiUrl}/sessions/cancel`, {
-      name: this.displayName()
+      name: this.displayName(),
+      groupId: this.activeGroupId()
     }).subscribe({
       next: () => this.loadSessions(),
       error: (err) => console.error('Failed to cancel', err)
@@ -320,5 +335,24 @@ export class App implements OnInit {
 
   hasJoined(): boolean {
     return this.players().some(p => p.name === this.displayName());
+  }
+
+  loadGroups() {
+    this.http.get<string[]>(`${this.apiUrl}/groups`).subscribe({
+      next: (data) => {
+        const list = data || [];
+        if (list.indexOf(this.activeGroupId()) === -1) {
+          list.push(this.activeGroupId());
+        }
+        this.availableGroups.set(list);
+      },
+      error: (err) => console.error('Failed to load groups', err)
+    });
+  }
+
+  onGroupChange(newGroupId: string) {
+    this.activeGroupId.set(newGroupId);
+    this.settings.update(s => ({ ...s, groupId: newGroupId }));
+    this.loadAllData();
   }
 }

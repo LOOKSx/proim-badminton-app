@@ -24,6 +24,7 @@ type Player struct {
 	GuestBy    string    `json:"guestBy"`
 	Paid       bool      `json:"paid" gorm:"default:false"`
 	PictureURL string    `json:"pictureUrl"`
+	GroupID    string    `json:"groupId" gorm:"default:'default_group'"`
 }
 
 type BotSetting struct {
@@ -117,6 +118,7 @@ func main() {
 
 	// Statistics
 	r.GET("/api/stats/monthly", getMonthlyStats)
+	r.GET("/api/groups", getGroups)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -127,9 +129,13 @@ func main() {
 }
 
 func getTodaySessions(c *gin.Context) {
+	groupID := c.Query("groupId")
+	if groupID == "" {
+		groupID = "default_group"
+	}
 	today := time.Now().Format("2006-01-02")
 	var players []Player
-	db.Where("date = ?", today).Find(&players)
+	db.Where("date = ? AND group_id = ?", today, groupID).Find(&players)
 	c.JSON(http.StatusOK, players)
 }
 
@@ -139,6 +145,7 @@ type JoinRequest struct {
 	IsGuest    bool   `json:"isGuest"`
 	GuestBy    string `json:"guestBy"`
 	PictureURL string `json:"pictureUrl"`
+	GroupID    string `json:"groupId"`
 }
 
 func joinSession(c *gin.Context) {
@@ -148,10 +155,14 @@ func joinSession(c *gin.Context) {
 		return
 	}
 
+	if req.GroupID == "" {
+		req.GroupID = "default_group"
+	}
+
 	today := time.Now().Format("2006-01-02")
 	var player Player
 
-	result := db.Where("name = ? AND date = ?", req.Name, today).First(&player)
+	result := db.Where("name = ? AND date = ? AND group_id = ?", req.Name, today, req.GroupID).First(&player)
 	
 	if result.Error == nil {
 		player.TimeSlot = req.TimeSlot
@@ -167,6 +178,7 @@ func joinSession(c *gin.Context) {
 			IsGuest:    req.IsGuest,
 			GuestBy:    req.GuestBy,
 			PictureURL: req.PictureURL,
+			GroupID:    req.GroupID,
 		}
 		db.Create(&player)
 	}
@@ -175,7 +187,8 @@ func joinSession(c *gin.Context) {
 }
 
 type CancelRequest struct {
-	Name string `json:"name" binding:"required"`
+	Name    string `json:"name" binding:"required"`
+	GroupID string `json:"groupId"`
 }
 
 func cancelSession(c *gin.Context) {
@@ -185,8 +198,12 @@ func cancelSession(c *gin.Context) {
 		return
 	}
 
+	if req.GroupID == "" {
+		req.GroupID = "default_group"
+	}
+
 	today := time.Now().Format("2006-01-02")
-	db.Where("name = ? AND date = ?", req.Name, today).Delete(&Player{})
+	db.Where("name = ? AND date = ? AND group_id = ?", req.Name, today, req.GroupID).Delete(&Player{})
 
 	c.JSON(http.StatusOK, gin.H{"message": "ยกเลิกคิวสำเร็จ"})
 }
@@ -334,10 +351,10 @@ func getMonthlyStats(c *gin.Context) {
 	currentMonth := now.Format("2006-01") // YYYY-MM
 
 	var totalSessions int64
-	db.Model(&Player{}).Where("date LIKE ?", currentMonth+"-%").Distinct("date").Count(&totalSessions)
+	db.Model(&Player{}).Where("date LIKE ? AND group_id = ?", currentMonth+"-%", groupID).Distinct("date").Count(&totalSessions)
 
 	var totalPlayers int64
-	db.Model(&Player{}).Where("date LIKE ?", currentMonth+"-%").Count(&totalPlayers)
+	db.Model(&Player{}).Where("date LIKE ? AND group_id = ?", currentMonth+"-%", groupID).Count(&totalPlayers)
 
 	type TopPlayer struct {
 		Name  string `json:"name"`
@@ -346,7 +363,7 @@ func getMonthlyStats(c *gin.Context) {
 	var topPlayers []TopPlayer
 	db.Model(&Player{}).
 		Select("name, count(*) as count").
-		Where("date LIKE ?", currentMonth+"-%").
+		Where("date LIKE ? AND group_id = ?", currentMonth+"-%", groupID).
 		Group("name").
 		Order("count DESC").
 		Limit(5).
@@ -359,7 +376,7 @@ func getMonthlyStats(c *gin.Context) {
 	var popularSlots []PopularSlot
 	db.Model(&Player{}).
 		Select("time_slot, count(*) as count").
-		Where("date LIKE ?", currentMonth+"-%").
+		Where("date LIKE ? AND group_id = ?", currentMonth+"-%", groupID).
 		Group("time_slot").
 		Order("count DESC").
 		Scan(&popularSlots)
@@ -373,7 +390,17 @@ func getMonthlyStats(c *gin.Context) {
 }
 
 func resetTodaySessions(c *gin.Context) {
+	groupID := c.Query("groupId")
+	if groupID == "" {
+		groupID = "default_group"
+	}
 	today := time.Now().Format("2006-01-02")
-	db.Where("date = ?", today).Delete(&Player{})
+	db.Where("date = ? AND group_id = ?", today, groupID).Delete(&Player{})
 	c.JSON(http.StatusOK, gin.H{"message": "รีเซ็ตคิวสำเร็จ"})
+}
+
+func getGroups(c *gin.Context) {
+	var groupIDs []string
+	db.Model(&BotSetting{}).Pluck("group_id", &groupIDs)
+	c.JSON(http.StatusOK, groupIDs)
 }
